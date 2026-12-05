@@ -155,3 +155,16 @@ class PluginProviderLimitTests(unittest.TestCase):
     def test_no_hermes_runtime_means_no_plugin_limits(self):
         with patch.dict(sys.modules, {"providers": None}):
             self.assertEqual(sources.plugin_provider_limits(), {})
+
+
+class RetiredProviderTests(unittest.TestCase):
+    def test_empty_unregistered_provider_is_hidden(self):
+        provs = {"codebuddy": {"total": 0, "api_calls": 407}, "workbuddy": {"total": 5},
+                 "old-but-used": {"total": 9}, "live-empty": {"total": 0}}
+        sources._drop_retired_empty_providers(provs, registered={"workbuddy", "live-empty"})
+        self.assertEqual(sorted(provs), ["live-empty", "old-but-used", "workbuddy"])
+
+    def test_outside_hermes_nothing_is_hidden(self):
+        provs = {"codebuddy": {"total": 0}}
+        sources._drop_retired_empty_providers(provs, registered=set())
+        self.assertIn("codebuddy", provs)

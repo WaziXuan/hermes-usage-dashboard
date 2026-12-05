@@ -110,6 +110,26 @@ def hit_rate(bucket_or_totals: dict):
     return round(cached / prompt * 100.0, 1)
 
 
+def _registered_provider_names():
+    """Names of the providers Hermes has registered right now, or None outside Hermes."""
+    try:
+        from providers import list_providers
+        return {getattr(p, "name", "") for p in list_providers()} - {""}
+    except Exception:
+        return None
+
+
+def _drop_retired_empty_providers(providers: dict, registered=None) -> None:
+    """Hide a provider that recorded no tokens and is no longer registered (a provider plugin
+    the user turned off): its card would only show zeros. Totals are left as they are."""
+    if registered is None:
+        registered = _registered_provider_names()
+    if not registered:
+        return
+    for name in [n for n, b in providers.items() if not b.get("total") and n not in registered]:
+        providers.pop(name, None)
+
+
 def collect(days: int = 30) -> dict:
     """Aggregate ONLY Hermes' own token usage, grouped by billing provider."""
     res = {
@@ -174,6 +194,7 @@ def collect(days: int = 30) -> dict:
             except Exception:
                 pass
 
+    _drop_retired_empty_providers(res["providers"])
     res["totals"]["hit_rate_pct"] = hit_rate(res["totals"])
     for item in res["providers"].values():
         item["hit_rate_pct"] = hit_rate(item)
