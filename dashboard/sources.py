@@ -462,8 +462,21 @@ def plugin_provider_limits() -> dict:
     out = {}
     if not names:
         return out
+    try:
+        # The dashboard runs plugin routes outside any profile; provider hooks read their
+        # settings and keys from the profile's config and secret scope, so enter it per fetch.
+        from hermes_cli.web_routers._common import _config_profile_scope
+    except Exception:
+        _config_profile_scope = None
+
+    def fetch(name):
+        if _config_profile_scope is None:
+            return fetch_account_usage(name)
+        with _config_profile_scope(None):
+            return fetch_account_usage(name)
+
     with ThreadPoolExecutor(max_workers=min(4, len(names))) as pool:
-        futures = {name: pool.submit(fetch_account_usage, name) for name in names}
+        futures = {name: pool.submit(fetch, name) for name in names}
         for name, future in futures.items():
             try:
                 out[name] = snapshot_to_limit(name, future.result())
