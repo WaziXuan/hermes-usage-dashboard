@@ -399,7 +399,8 @@ function LimitCard({ name, lim }) {
                 (w.cap != null ? fmt(w.used) + ' of ' + fmt(w.cap) + ' credits' :
                   w.spent_display ? w.spent_display + ' of ' + (w.total_display || '—') + ' spent' : '') +
                 (fmtReset(w.resets_at) ? (w.cap != null || w.spent_display ? ' · resets ' : 'resets ') + fmtReset(w.resets_at) : '') +
-                (w.resets_display ? (w.cap != null || w.spent_display ? ' · resets ' : 'resets ') + w.resets_display : '')
+                (w.resets_display ? (w.cap != null || w.spent_display ? ' · resets ' : 'resets ') + w.resets_display : '') +
+                (w.detail ? (w.cap != null || w.spent_display || fmtReset(w.resets_at) || w.resets_display ? ' · ' : '') + w.detail : '')
             })
           ]
         }, (w.name || 'window') + index)
@@ -413,7 +414,13 @@ function LimitCard({ name, lim }) {
             ] }, row.label))
           })
         : null,
-      windows.length === 0 && extras.length === 0
+      (lim.details || []).length
+        ? jsx('div', {
+            className: 'flex flex-col gap-1 border-t border-(--ui-stroke-secondary) pt-2.5 text-[0.6875rem] text-(--ui-text-secondary)',
+            children: lim.details.map((line, i) => jsx('div', { className: 'truncate', title: line, children: line }, 'd' + i))
+          })
+        : null,
+      windows.length === 0 && extras.length === 0 && !(lim.details || []).length
         ? jsx('div', { className: 'text-xs text-(--ui-text-quaternary)', children: 'Account status connected; no bounded window reported.' })
         : null,
       lim.renews_display

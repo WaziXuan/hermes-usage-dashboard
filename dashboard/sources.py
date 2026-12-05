@@ -395,6 +395,83 @@ def openrouter_limits() -> dict:
         return {"available": False, "error": type(exc).__name__}
 
 
+PLUGIN_WINDOW_LIMIT = 8
+
+
+def _epoch(value):
+    try:
+        return int(value.timestamp()) if value is not None else None
+    except Exception:
+        return None
+
+
+def snapshot_to_limit(name: str, snapshot) -> dict:
+    """An ``agent.account_usage.AccountUsageSnapshot`` in this dashboard's limit shape."""
+    if snapshot is None:
+        return {"available": False}
+    reason = getattr(snapshot, "unavailable_reason", None)
+    windows = []
+    for window in (getattr(snapshot, "windows", ()) or ())[:PLUGIN_WINDOW_LIMIT]:
+        label = str(getattr(window, "label", "") or "").strip()
+        if not label:
+            continue
+        used = getattr(window, "used_percent", None)
+        try:
+            used = round(float(used), 1) if used is not None else None
+        except (TypeError, ValueError):
+            used = None
+        windows.append({
+            "name": label,
+            "used_pct": used,
+            "resets_at": _epoch(getattr(window, "reset_at", None)),
+            "detail": str(getattr(window, "detail", "") or "").strip() or None,
+        })
+    details = [str(d).strip() for d in (getattr(snapshot, "details", ()) or ()) if str(d or "").strip()]
+    title = str(getattr(snapshot, "title", "") or "").strip()
+    return {
+        "available": bool(windows or details) and not reason,
+        "label": name.replace("-", " ").title() if not title or title == "Account limits" else title,
+        "badge": getattr(snapshot, "plan", None) or "plugin",
+        "windows": windows,
+        "details": details[:PLUGIN_WINDOW_LIMIT],
+        "unavailable_reason": reason,
+    }
+
+
+def plugin_provider_limits() -> dict:
+    """Account limits from model-provider plugins in HERMES_HOME (``fetch_account_usage`` hook).
+
+    Only user-installed provider plugins are asked; built-in providers keep their dedicated
+    collectors above. Each hook runs under Hermes' own deadline and uses the credentials that
+    plugin already manages, so this module never sees a key.
+    """
+    try:
+        from providers import list_providers, provider_source
+        from providers.base import ProviderProfile
+        from agent.account_usage import fetch_account_usage
+    except Exception:
+        return {}
+    names = []
+    for profile in list_providers():
+        name = getattr(profile, "name", "")
+        if not name or provider_source(name) != "user":
+            continue
+        if type(profile).fetch_account_usage is ProviderProfile.fetch_account_usage:
+            continue
+        names.append(name)
+    out = {}
+    if not names:
+        return out
+    with ThreadPoolExecutor(max_workers=min(4, len(names))) as pool:
+        futures = {name: pool.submit(fetch_account_usage, name) for name in names}
+        for name, future in futures.items():
+            try:
+                out[name] = snapshot_to_limit(name, future.result())
+            except Exception as exc:
+                out[name] = {"available": False, "error": type(exc).__name__}
+    return out
+
+
 def collect_limits(force: bool = False) -> dict:
     """Provider quotas / funds, cached 5m; failures are isolated per provider."""
     global _limits_cache
@@ -414,6 +491,11 @@ def collect_limits(force: bool = False) -> dict:
                 providers[name] = future.result()
             except Exception as exc:
                 providers[name] = {"available": False, "error": type(exc).__name__}
+    try:
+        for name, lim in plugin_provider_limits().items():
+            providers.setdefault(name, lim)
+    except Exception:
+        pass
     out = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "cache_ttl_seconds": int(LIMITS_TTL_SECONDS),

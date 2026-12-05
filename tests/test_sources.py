@@ -122,3 +122,36 @@ class LimitParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PluginProviderLimitTests(unittest.TestCase):
+    def test_snapshot_maps_windows_details_and_reset(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as NS
+
+        reset = datetime(2026, 12, 6, 3, 0, tzinfo=timezone.utc)
+        snap = NS(title="Antigravity quota", plan="Pro", unavailable_reason=None,
+                  windows=(NS(label="Gemini 5h", used_percent=12.345, reset_at=reset, detail="4h left"),
+                           NS(label="", used_percent=1, reset_at=None, detail=None)),
+                  details=("pkg A 10/20", " "))
+        lim = sources.snapshot_to_limit("antigravity-oauth", snap)
+        self.assertTrue(lim["available"])
+        self.assertEqual(lim["label"], "Antigravity quota")
+        self.assertEqual(lim["badge"], "Pro")
+        self.assertEqual(lim["windows"], [{"name": "Gemini 5h", "used_pct": 12.3,
+                                           "resets_at": int(reset.timestamp()), "detail": "4h left"}])
+        self.assertEqual(lim["details"], ["pkg A 10/20"])
+
+    def test_unavailable_snapshot_is_hidden(self):
+        from types import SimpleNamespace as NS
+
+        self.assertFalse(sources.snapshot_to_limit("x", None)["available"])
+        snap = NS(title="Account limits", plan=None, unavailable_reason="signed out",
+                  windows=(), details=("a",))
+        lim = sources.snapshot_to_limit("code-buddy", snap)
+        self.assertFalse(lim["available"])
+        self.assertEqual(lim["label"], "Code Buddy")
+
+    def test_no_hermes_runtime_means_no_plugin_limits(self):
+        with patch.dict(sys.modules, {"providers": None}):
+            self.assertEqual(sources.plugin_provider_limits(), {})
